@@ -4,10 +4,10 @@
   "description": "Sistem Lokal Racepack Collection (RPC) Event Lari",
   "type": "module",
   "scripts": {
-    "dev": "NODE_ENV=development tsx watch server/index.ts",
+    "dev": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "vite build",
-    "start": "NODE_ENV=production tsx server/index.ts"
+    "start": "tsx server/index.ts"
   },
   "dependencies": {
     "express": "^4.21.2",
