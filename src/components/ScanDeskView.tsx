@@ -13,21 +13,24 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { Participant } from '../types';
+import type { Participant, SearchResult } from '../types';
+import { apiFetch, postJson } from '../utils/api';
+import { focusForScanner, showResultOnMobile } from '../utils/device';
 import { playBeep } from '../utils/sound';
 import { QrCameraScanner } from './QrCameraScanner';
 
 interface ScanDeskViewProps {
+  isAdmin: boolean;
   deskName: string;
   officerName: string;
   onOpenDeskModal: () => void;
 }
 
-export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDeskViewProps) {
+export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }: ScanDeskViewProps) {
   const [scanInput, setScanInput] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Participant[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
   const [activeParticipant, setActiveParticipant] = useState<Participant | null>(null);
@@ -43,15 +46,29 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
 
   // Undo modal
   const [undoModalOpen, setUndoModalOpen] = useState(false);
-  const [undoPin, setUndoPin] = useState('');
+  const [undoPassword, setUndoPassword] = useState('');
   const [undoReason, setUndoReason] = useState('');
   const [undoError, setUndoError] = useState<string | null>(null);
 
   const scanInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    scanInputRef.current?.focus();
+    focusForScanner(scanInputRef.current);
   }, []);
+
+  // Peserta atau pesan baru: pastikan langsung terlihat di HP.
+  useEffect(() => {
+    if (activeParticipant || lookupError || actionSuccess) showResultOnMobile();
+  }, [activeParticipant, lookupError, actionSuccess]);
+
+  const handleNext = () => {
+    setActiveParticipant(null);
+    setLookupError(null);
+    setActionSuccess(null);
+    setSearchQuery('');
+    resetForm();
+    focusForScanner(scanInputRef.current);
+  };
 
   const resetForm = useCallback(() => {
     setHandoverMode('self');
@@ -70,7 +87,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
       resetForm();
 
       try {
-        const res = await fetch(`/api/participants/lookup?code=${encodeURIComponent(code)}`);
+        const res = await apiFetch(`/api/participants/lookup?code=${encodeURIComponent(code)}`);
         const data = await res.json();
         if (!res.ok) {
           playBeep('warning');
@@ -87,11 +104,33 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
         }
       } catch {
         playBeep('warning');
-        setLookupError('Gagal terhubung ke server lokal.');
+        setLookupError('Gagal terhubung ke server.');
       }
     },
     [resetForm]
   );
+
+  // Hasil pencarian hanya ringkasan; data lengkap diambil saat peserta dipilih.
+  const openParticipant = async (id: number) => {
+    setLookupError(null);
+    setActionSuccess(null);
+    resetForm();
+    try {
+      const res = await apiFetch(`/api/participants/${id}`);
+      const data = await res.json();
+      if (!res.ok) {
+        playBeep('warning');
+        setActiveParticipant(null);
+        setLookupError(data.error || 'Gagal memuat peserta.');
+        return;
+      }
+      setActiveParticipant(data.participant);
+      playBeep(data.participant.status === 'PENDING' ? 'found' : 'warning');
+    } catch {
+      playBeep('warning');
+      setLookupError('Gagal terhubung ke server.');
+    }
+  };
 
   const handleScanSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,7 +149,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/participants/search?q=${encodeURIComponent(q)}&limit=15`);
+        const res = await postJson('/api/participants/search', { q });
         const data = await res.json();
         if (res.ok) {
           setSearchResults(data.participants || []);
@@ -140,17 +179,13 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
     setActionSuccess(null);
 
     try {
-      const res = await fetch(`/api/participants/${activeParticipant.id}/collect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          desk_name: deskName,
-          officer_name: officerName,
-          is_proxy: isProxy,
-          proxy_name: proxyName,
-          proxy_nik: proxyNik,
-          proxy_notes: proxyNotes,
-        }),
+      const res = await postJson(`/api/participants/${activeParticipant.id}/collect`, {
+        desk_name: deskName,
+        officer_name: officerName,
+        is_proxy: isProxy,
+        proxy_name: proxyName,
+        proxy_nik: proxyNik,
+        proxy_notes: proxyNotes,
       });
       const data = await res.json();
 
@@ -166,15 +201,15 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
       playBeep('success');
       setActiveParticipant(data.participant);
       setActionSuccess(
-        `Racepack BIB ${data.participant.bib_number} (${data.participant.full_name}) berhasil dicatat SUDAH DIBERIKAN.`
+        `Racepack BIB ${data.participant.bib_number} (${data.participant.full_name}) berhasil dicatat SUDAH DIBERIKAN. Arahkan peserta ke scan checkout.`
       );
       resetForm();
       setTimeout(() => {
-        scanInputRef.current?.focus();
+        focusForScanner(scanInputRef.current);
       }, 100);
     } catch {
       playBeep('warning');
-      setLookupError('Gagal menghubungi server lokal.');
+      setLookupError('Gagal menghubungi server.');
     } finally {
       setSubmitting(false);
     }
@@ -186,15 +221,11 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
     setUndoError(null);
 
     try {
-      const res = await fetch(`/api/participants/${activeParticipant.id}/undo`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          admin_pin: undoPin,
-          desk_name: deskName,
-          officer_name: officerName,
-          reason: undoReason,
-        }),
+      const res = await postJson(`/api/participants/${activeParticipant.id}/undo`, {
+        admin_password: undoPassword,
+        desk_name: deskName,
+        officer_name: officerName,
+        reason: undoReason,
       });
       const data = await res.json();
       if (!res.ok) {
@@ -203,7 +234,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
       }
       setActiveParticipant(data.participant);
       setUndoModalOpen(false);
-      setUndoPin('');
+      setUndoPassword('');
       setUndoReason('');
       setActionSuccess('Status pengambilan berhasil dibatalkan kembali ke BELUM DIAMBIL.');
     } catch {
@@ -211,12 +242,19 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
     }
   };
 
+  // Penyerahan yang baru dicatat di layar ini bukan klaim ganda.
+  const justCollected = Boolean(actionSuccess) && activeParticipant?.status !== 'PENDING';
+  // Di HP tombol utama menempel di atas menu bawah; saat mengisi form wakil ikut alur biasa
+  // supaya tidak menutupi kolom isian ketika keyboard terbuka.
+  const fixedBar =
+    'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 border-t border-slate-200 bg-white p-3 sm:static sm:border-0 sm:bg-transparent sm:p-0';
+
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
       {/* Left Column: Scanner & Manual Search */}
-      <div className="space-y-5 lg:col-span-5">
+      <div className="space-y-4 lg:col-span-5 lg:space-y-5">
         {/* QR Scan Box */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-800">
               <QrCode className="h-5 w-5 text-indigo-600" />
@@ -225,7 +263,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
             <button
               type="button"
               onClick={() => setCameraOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                 cameraOpen
                   ? 'bg-slate-800 text-white'
                   : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
@@ -242,7 +280,11 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
               type="text"
               value={scanInput}
               onChange={(e) => setScanInput(e.target.value)}
-              placeholder="Scan QR pakai scanner USB atau ketik kode tiket..."
+              placeholder="Scan atau ketik kode tiket"
+              aria-label="Kode tiket"
+              autoComplete="off"
+              autoCapitalize="characters"
+              enterKeyHint="search"
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
             <button
@@ -252,7 +294,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
               Cari
             </button>
           </form>
-          <p className="mt-2 text-xs text-slate-500">
+          <p className="mt-2 hidden text-xs text-slate-500 lg:block">
             Tip: Jika memakai Barcode/QR Scanner USB atau Bluetooth, cukup arahkan ke QR tiket—kode otomatis masuk dan dicari.
           </p>
         </div>
@@ -268,7 +310,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
         )}
 
         {/* Manual Search */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-800">
             <Search className="h-5 w-5 text-slate-600" />
             Pencarian Manual (Jika QR Rusak)
@@ -278,7 +320,9 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari Nama, No. BIB, NIK KTP, atau No. HP..."
+              placeholder="Nama, BIB, NIK, atau No. HP"
+              aria-label="Cari peserta"
+              autoComplete="off"
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
             {searchQuery && (
@@ -288,7 +332,8 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                   setSearchQuery('');
                   setSearchResults([]);
                 }}
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                aria-label="Hapus pencarian"
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-slate-400 hover:text-slate-600"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -307,14 +352,8 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => {
-                    setActiveParticipant(p);
-                    setLookupError(null);
-                    setActionSuccess(null);
-                    resetForm();
-                    playBeep(p.status === 'PENDING' ? 'found' : 'warning');
-                  }}
-                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left hover:bg-indigo-50/60"
+                  onClick={() => openParticipant(p.id)}
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left hover:bg-indigo-50/60"
                 >
                   <div>
                     <div className="font-semibold text-sm text-slate-900">{p.full_name}</div>
@@ -339,7 +378,11 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
       </div>
 
       {/* Right Column: Participant Verification & Handover */}
-      <div className="lg:col-span-7">
+      <div
+        className={`lg:order-none lg:block lg:col-span-7 ${
+          activeParticipant || lookupError || actionSuccess ? 'order-first' : 'hidden'
+        }`}
+      >
         {lookupError && (
           <div className="mb-4 flex items-start gap-3 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-rose-900">
             <AlertOctagon className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
@@ -368,28 +411,34 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             {/* Status Banner */}
             {activeParticipant.status === 'PENDING' ? (
-              <div className="flex items-center justify-between bg-emerald-600 px-6 py-4 text-white">
+              <div className="flex items-center justify-between gap-2 bg-emerald-600 px-4 py-3 sm:px-6 sm:py-4 text-white">
                 <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="h-6 w-6" />
+                  <CheckCircle2 className="h-6 w-6 shrink-0" />
                   <div>
                     <div className="text-xs font-medium uppercase tracking-wider text-emerald-100">
                       Status Tiket
                     </div>
-                    <div className="text-lg font-extrabold">BELUM DIAMBIL — SILAKAN VERIFIKASI KTP</div>
+                    <div className="text-base font-extrabold leading-tight sm:text-lg">
+                      BELUM DIAMBIL — SILAKAN VERIFIKASI KTP
+                    </div>
                   </div>
                 </div>
-                <span className="rounded-lg bg-white/20 px-3 py-1 font-mono text-xs font-semibold">
+                <span className="shrink-0 rounded-lg bg-white/20 px-3 py-1 font-mono text-xs font-semibold">
                   {activeParticipant.ticket_code}
                 </span>
               </div>
             ) : (
-              <div className="bg-rose-600 px-6 py-4 text-white">
+              <div className={`${justCollected ? 'bg-emerald-600' : 'bg-rose-600'} px-4 py-3 sm:px-6 sm:py-4 text-white`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <AlertOctagon className="h-7 w-7" />
+                    {justCollected ? (
+                      <CheckCircle2 className="h-7 w-7 shrink-0" />
+                    ) : (
+                      <AlertOctagon className="h-7 w-7 shrink-0" />
+                    )}
                     <div>
-                      <div className="text-xs font-medium uppercase tracking-wider text-rose-100">
-                        Peringatan Double-Claim
+                      <div className="text-xs font-medium uppercase tracking-wider text-white/90">
+                        {justCollected ? 'Baru Saja Dicatat' : 'Peringatan Double-Claim'}
                       </div>
                       <div className="text-lg font-extrabold">
                         SUDAH DIAMBIL{' '}
@@ -400,16 +449,22 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                   <button
                     type="button"
                     onClick={() => setUndoModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/30"
+                    className="inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-white/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/30"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Batalkan Status (Admin)
                   </button>
                 </div>
-                <div className="mt-3 rounded-xl bg-rose-700/70 px-4 py-2.5 text-xs text-rose-50 space-y-1">
+                <div className="mt-3 rounded-xl bg-black/20 px-4 py-2.5 text-xs text-white space-y-1">
                   <div>
                     <strong>Waktu:</strong> {activeParticipant.collected_at} · <strong>Meja:</strong>{' '}
                     {activeParticipant.desk_name} · <strong>Panitia:</strong> {activeParticipant.officer_name}
+                  </div>
+                  <div>
+                    <strong>Checkout:</strong>{' '}
+                    {activeParticipant.checked_out_at
+                      ? `${activeParticipant.checked_out_at} · ${activeParticipant.checkout_desk} · ${activeParticipant.checkout_officer}`
+                      : 'Belum'}
                   </div>
                   {activeParticipant.status === 'COLLECTED_PROXY' && (
                     <div>
@@ -423,8 +478,8 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
             )}
 
             {/* Racepack Highlight Badges */}
-            <div className="grid grid-cols-3 gap-3 border-b border-slate-100 bg-slate-50 p-5">
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-center">
+            <div className="grid grid-cols-3 gap-2 border-b border-slate-100 bg-slate-50 p-3 sm:gap-3 sm:p-5">
+              <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-center sm:p-3.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Nomor BIB
                 </div>
@@ -432,7 +487,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                   {activeParticipant.bib_number}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-center">
+              <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-center sm:p-3.5">
                 <div className="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   <Tag className="h-3 w-3" /> Kategori
                 </div>
@@ -440,20 +495,24 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                   {activeParticipant.category}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-center">
+              <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-center sm:p-3.5">
                 <div className="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   <Shirt className="h-3 w-3" /> Jersey
                 </div>
-                <div className="mt-1 text-2xl font-black text-amber-600 sm:text-3xl">
+                <div
+                  className={`mt-1 whitespace-nowrap font-black text-amber-600 sm:text-3xl ${
+                    activeParticipant.jersey_size.length > 4 ? 'text-lg' : 'text-2xl'
+                  }`}
+                >
                   {activeParticipant.jersey_size}
                 </div>
               </div>
             </div>
 
             {/* Identity Details for KTP Verification */}
-            <div className="p-6">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
+            <div className="p-3 sm:p-6">
+              <div className="grid grid-cols-1 gap-2 sm:gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4">
                   <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
                     Nama Sesuai Registrasi
                   </div>
@@ -461,7 +520,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                     {activeParticipant.full_name}
                   </div>
                 </div>
-                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
+                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4">
                   <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-600">
                     <CreditCard className="h-3.5 w-3.5" /> NIK KTP (Cocokkan dengan KTP)
                   </div>
@@ -494,12 +553,12 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
 
               {/* Handover Action Section */}
               {activeParticipant.status === 'PENDING' && (
-                <div className="mt-6 border-t border-slate-100 pt-5">
+                <div className="mt-4 border-t border-slate-100 pt-4 sm:mt-6 sm:pt-5">
                   <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
                     <button
                       type="button"
                       onClick={() => setHandoverMode('self')}
-                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-bold transition ${
+                      className={`flex items-center justify-center gap-2 min-h-11 rounded-lg py-2.5 text-sm font-bold transition ${
                         handoverMode === 'self'
                           ? 'bg-white text-emerald-700 shadow-sm'
                           : 'text-slate-600 hover:text-slate-900'
@@ -511,7 +570,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                     <button
                       type="button"
                       onClick={() => setHandoverMode('proxy')}
-                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-bold transition ${
+                      className={`flex items-center justify-center gap-2 min-h-11 rounded-lg py-2.5 text-sm font-bold transition ${
                         handoverMode === 'proxy'
                           ? 'bg-white text-amber-700 shadow-sm'
                           : 'text-slate-600 hover:text-slate-900'
@@ -565,6 +624,7 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                     </div>
                   )}
 
+                  <div className={handoverMode === 'self' ? fixedBar : ''}>
                   <button
                     type="button"
                     disabled={submitting}
@@ -580,13 +640,32 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
                       ? 'Menyimpan...'
                       : handoverMode === 'proxy'
                         ? 'Sudah Diberikan ke Wakil'
-                        : 'Sudah Diberikan (Serahkan Racepack)'}
+                        : 'Racepack Sudah Diberikan'}
                   </button>
+                  </div>
                 </div>
               )}
             </div>
           </div>
         )}
+
+        {/* Di HP hasil menutupi kotak scan, jadi beri jalan cepat ke peserta berikutnya. */}
+        <div className={`mt-3 lg:hidden ${activeParticipant?.status === 'PENDING' ? '' : fixedBar}`}>
+        <button
+          type="button"
+          onClick={handleNext}
+          className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl text-base font-bold lg:hidden ${
+            activeParticipant?.status === 'PENDING'
+              ? 'border border-slate-300 bg-white text-slate-700'
+              : 'bg-indigo-600 text-white'
+          }`}
+        >
+          <QrCode className="h-5 w-5" />
+          {activeParticipant?.status === 'PENDING' ? 'Batal, Scan Peserta Lain' : 'Scan Peserta Berikutnya'}
+        </button>
+        </div>
+        {/* Ruang agar isi terakhir tidak tertutup tombol yang menempel */}
+        {handoverMode === 'self' && <div className="h-20 sm:hidden" />}
       </div>
 
       {/* Undo Modal */}
@@ -599,18 +678,18 @@ export function ScanDeskView({ deskName, officerName, onOpenDeskModal }: ScanDes
               dikembalikan ke <strong>BELUM DIAMBIL</strong>.
             </p>
             <form onSubmit={handleUndo} className="mt-4 space-y-3">
-              <div>
+              {!isAdmin && <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  PIN Admin (default: 1234)
+                  Kata Sandi Admin
                 </label>
                 <input
                   type="password"
                   required
-                  value={undoPin}
-                  onChange={(e) => setUndoPin(e.target.value)}
+                  value={undoPassword}
+                  onChange={(e) => setUndoPassword(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                 />
-              </div>
+              </div>}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Alasan Pembatalan *

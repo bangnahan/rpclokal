@@ -20,6 +20,9 @@ export interface Participant {
   proxy_name: string | null;
   proxy_nik: string | null;
   proxy_notes: string | null;
+  checked_out_at: string | null;
+  checkout_desk: string | null;
+  checkout_officer: string | null;
 }
 
 export interface AuditLog {
@@ -28,7 +31,7 @@ export interface AuditLog {
   ticket_code: string;
   bib_number: string;
   full_name: string;
-  action: 'COLLECT' | 'COLLECT_PROXY' | 'UNDO';
+  action: 'COLLECT' | 'COLLECT_PROXY' | 'CHECKOUT' | 'UNDO';
   desk_name: string;
   officer_name: string;
   details: string;
@@ -42,6 +45,7 @@ export interface DashboardData {
     collected_self: number;
     collected_proxy: number;
     collected_total: number;
+    checked_out: number;
   };
   byCategory: Array<{ category: string; total: number; collected: number; pending: number }>;
   byJersey: Array<{ jersey_size: string; total: number; collected: number; remaining: number }>;
@@ -57,3 +61,26 @@ export interface NetworkEndpoint {
   httpQrDataUrl: string;
   httpsQrDataUrl: string;
 }
+
+export type Role = 'admin' | 'staff';
+
+export type CheckoutParticipant = Pick<
+  Participant,
+  | 'id'
+  | 'bib_number'
+  | 'full_name'
+  | 'category'
+  | 'jersey_size'
+  | 'status'
+  | 'collected_at'
+  | 'desk_name'
+  | 'proxy_name'
+  | 'checked_out_at'
+  | 'checkout_desk'
+>;
+
+/** Hasil pencarian; NIK sudah disamarkan server. */
+export type SearchResult = Pick<
+  Participant,
+  'id' | 'full_name' | 'bib_number' | 'category' | 'jersey_size' | 'status' | 'nik_ktp'
+>;

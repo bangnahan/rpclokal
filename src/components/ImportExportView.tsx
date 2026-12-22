@@ -7,6 +7,7 @@ import {
   Settings,
   Upload,
 } from 'lucide-react';
+import { apiFetch, postJson } from '../utils/api';
 
 interface PreviewRow {
   ticket_code: string;
@@ -33,8 +34,6 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
 
   // Settings
   const [newEventName, setNewEventName] = useState(eventName);
-  const [adminPin, setAdminPin] = useState('');
-  const [newAdminPin, setNewAdminPin] = useState('');
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [settingsErr, setSettingsErr] = useState<string | null>(null);
 
@@ -49,11 +48,9 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
     setParseErrors([]);
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/import/preview', {
+      const res = await apiFetch('/api/import/preview', {
         method: 'POST',
-        body: formData,
+        body: file,
       });
       const data = await res.json();
       if (!res.ok) {
@@ -72,16 +69,18 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
 
   const handleConfirmImport = async () => {
     if (validRows.length === 0) return;
+    if (
+      importMode === 'replace' &&
+      !window.confirm('Semua peserta, status pengambilan, checkout, dan riwayat akan dihapus. Lanjutkan?')
+    ) {
+      return;
+    }
     setConfirming(true);
     setImportError(null);
     setImportMessage(null);
 
     try {
-      const res = await fetch('/api/import/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: validRows, mode: importMode }),
-      });
+      const res = await postJson('/api/import/confirm', { rows: validRows, mode: importMode });
       const data = await res.json();
       if (!res.ok) {
         setImportError(data.error || 'Gagal menyimpan data peserta.');
@@ -105,23 +104,13 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
     setSettingsErr(null);
 
     try {
-      const res = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          admin_pin: adminPin,
-          event_name: newEventName,
-          new_admin_pin: newAdminPin || undefined,
-        }),
-      });
+      const res = await postJson('/api/settings', { event_name: newEventName });
       const data = await res.json();
       if (!res.ok) {
         setSettingsErr(data.error || 'Gagal menyimpan pengaturan.');
         return;
       }
       onEventNameUpdated(data.event_name);
-      setAdminPin('');
-      setNewAdminPin('');
       setSettingsMsg('Pengaturan berhasil disimpan.');
     } catch {
       setSettingsErr('Gagal menghubungi server.');
@@ -129,10 +118,10 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
       {/* Import Section */}
       <div className="space-y-6 lg:col-span-7">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
@@ -145,7 +134,7 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
             </div>
             <a
               href="/api/import/template"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+              className="inline-flex items-center min-h-11 gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
             >
               <Download className="h-3.5 w-3.5" />
               Download Template .xlsx
@@ -208,7 +197,7 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
                 <select
                   value={importMode}
                   onChange={(e) => setImportMode(e.target.value as 'upsert' | 'replace')}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+                  className="w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-1.5 sm:w-auto text-xs font-semibold text-slate-800"
                 >
                   <option value="upsert">Tambah Baru & Update Data (Aman)</option>
                   <option value="replace">Hapus Semua Data Lama & Ganti Baru</option>
@@ -257,7 +246,7 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
 
       {/* Export & Settings */}
       <div className="space-y-6 lg:col-span-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
             <Download className="h-5 w-5 text-emerald-600" />
             Export Laporan Hasil RPC
@@ -283,10 +272,10 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
             <Settings className="h-5 w-5 text-slate-600" />
-            Pengaturan Event & PIN Admin
+            Pengaturan Event
           </h2>
           <form onSubmit={handleSaveSettings} className="mt-4 space-y-3">
             <div>
@@ -295,30 +284,6 @@ export function ImportExportView({ eventName, onEventNameUpdated }: ImportExport
                 type="text"
                 value={newEventName}
                 onChange={(e) => setNewEventName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                PIN Admin Saat Ini (default: 1234) *
-              </label>
-              <input
-                type="password"
-                required
-                value={adminPin}
-                onChange={(e) => setAdminPin(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                PIN Admin Baru (opsional, min 4 karakter)
-              </label>
-              <input
-                type="password"
-                value={newAdminPin}
-                onChange={(e) => setNewAdminPin(e.target.value)}
-                placeholder="Kosongkan jika tidak ingin ubah PIN"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
               />
             </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck, Wifi, X } from 'lucide-react';
 import type { NetworkEndpoint } from '../types';
+import { apiFetch } from '../utils/api';
 
 interface NetworkModalProps {
   open: boolean;
@@ -9,13 +10,15 @@ interface NetworkModalProps {
 
 export function NetworkModal({ open, onClose }: NetworkModalProps) {
   const [endpoints, setEndpoints] = useState<NetworkEndpoint[]>([]);
+  const [publicLink, setPublicLink] = useState<{ url: string; qr: string } | null>(null);
   const [httpsEnabled, setHttpsEnabled] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    fetch('/api/network-info')
+    apiFetch('/api/network-info')
       .then((r) => r.json())
       .then((data) => {
+        setPublicLink(data.publicUrl ? { url: data.publicUrl, qr: data.publicQrDataUrl } : null);
         setEndpoints(data.endpoints || []);
         setHttpsEnabled(Boolean(data.httpsEnabled));
       })
@@ -33,9 +36,11 @@ export function NetworkModal({ open, onClose }: NetworkModalProps) {
               <Wifi className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900">Koneksi Wi-Fi Lokal (Multi-Perangkat)</h3>
+              <h3 className="text-lg font-bold text-slate-900">Hubungkan Perangkat Lain</h3>
               <p className="text-xs text-slate-500">
-                Scan QR Code di bawah ini dari HP atau buka URL di laptop meja lain yang terhubung ke Wi-Fi yang sama.
+                {publicLink
+                  ? 'Scan QR Code ini dari HP atau buka alamatnya di laptop lain, lalu masuk dengan kata sandi panitia.'
+                  : 'Scan QR Code di bawah ini dari HP atau buka URL di laptop meja lain yang terhubung ke Wi-Fi yang sama.'}
               </p>
             </div>
           </div>
@@ -59,7 +64,12 @@ export function NetworkModal({ open, onClose }: NetworkModalProps) {
         )}
 
         <div className="mt-5 space-y-4">
-          {endpoints.length === 0 ? (
+          {publicLink ? (
+            <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <img src={publicLink.qr} alt="QR alamat aplikasi" className="h-44 w-44" />
+              <code className="mt-2 break-all text-sm font-bold text-slate-800">{publicLink.url}</code>
+            </div>
+          ) : endpoints.length === 0 ? (
             <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
               Tidak ada IP jaringan Wi-Fi/LAN terdeteksi. Pastikan laptop ini terhubung ke Wi-Fi Access Point.
             </p>

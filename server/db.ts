@@ -1,11 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from './config.js';
 import type { AuditLog, ImportParticipantRow, Participant } from './types.js';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
 if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 }
 
 const DB_PATH = path.join(DATA_DIR, 'rpc.db');
@@ -81,11 +81,21 @@ db.exec(`
   );
 `);
 
+// Migrasi: kolom checkout untuk database yang dibuat sebelum fitur ini ada.
+{
+  const columns = new Set(
+    (db.prepare('PRAGMA table_info(participants)').all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  for (const col of ['checked_out_at', 'checkout_desk', 'checkout_officer']) {
+    if (!columns.has(col)) db.exec(`ALTER TABLE participants ADD COLUMN ${col} TEXT`);
+  }
+}
+
 const insertDefaultSetting = db.prepare(
   'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)'
 );
 insertDefaultSetting.run('event_name', 'Running Event 2026');
-insertDefaultSetting.run('admin_pin', '1234');
+db.prepare("DELETE FROM settings WHERE key = 'admin_pin'").run(); // diganti ADMIN_PASSWORD
 
 function nowLocalISO(): string {
   const d = new Date();
@@ -215,6 +225,61 @@ export function collectRacepack(params: {
   });
 }
 
+export type CheckoutResult =
+  | { ok: true; participant: Participant }
+  | { ok: false; code: 'NOT_FOUND' }
+  | { ok: false; code: 'NOT_COLLECTED' | 'ALREADY_CHECKED_OUT'; participant: Participant };
+
+/** Scan kedua, setelah racepack diserahkan. Kode boleh kode tiket atau nomor BIB. */
+export function checkoutRacepack(params: {
+  code: string;
+  deskName: string;
+  officerName: string;
+}): CheckoutResult {
+  return runInTransaction(() => {
+    let participant = findParticipantByTicketCode(params.code);
+    if (!participant) {
+      const byBib = db
+        .prepare('SELECT * FROM participants WHERE LOWER(TRIM(bib_number)) = LOWER(TRIM(?)) LIMIT 2')
+        .all(params.code) as unknown as Participant[];
+      if (byBib.length === 1) participant = byBib[0]; // BIB ganda tidak boleh ditebak
+    }
+    if (!participant) return { ok: false, code: 'NOT_FOUND' };
+    if (participant.status === 'PENDING') return { ok: false, code: 'NOT_COLLECTED', participant };
+    if (participant.checked_out_at) return { ok: false, code: 'ALREADY_CHECKED_OUT', participant };
+
+    const now = nowLocalISO();
+    db.prepare(
+      `UPDATE participants
+       SET checked_out_at = ?, checkout_desk = ?, checkout_officer = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(now, params.deskName, params.officerName, now, participant.id);
+    db.prepare(
+      `INSERT INTO audit_logs (participant_id, ticket_code, bib_number, full_name, action, desk_name, officer_name, details, created_at)
+       VALUES (?, ?, ?, ?, 'CHECKOUT', ?, ?, ?, ?)`
+    ).run(
+      participant.id,
+      participant.ticket_code,
+      participant.bib_number,
+      participant.full_name,
+      params.deskName,
+      params.officerName,
+      `Checkout setelah diserahkan di ${participant.desk_name ?? '-'}`,
+      now
+    );
+    return { ok: true, participant: findParticipantById(participant.id)! };
+  });
+}
+
+/** Salinan utuh database, dibuat sebelum data lama dihapus. */
+export function backupDatabase(): string {
+  const dir = path.join(DATA_DIR, 'backups');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `rpc-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  db.prepare('VACUUM INTO ?').run(file);
+  return file;
+}
+
 export function undoCollection(params: {
   participantId: number;
   deskName: string;
@@ -240,6 +305,9 @@ export function undoCollection(params: {
            proxy_name = NULL,
            proxy_nik = NULL,
            proxy_notes = NULL,
+           checked_out_at = NULL,
+           checkout_desk = NULL,
+           checkout_officer = NULL,
            updated_at = ?
        WHERE id = ?`
     ).run(now, participant.id);
@@ -338,7 +406,8 @@ export function getDashboardStats() {
         SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN status = 'COLLECTED' THEN 1 ELSE 0 END) AS collected_self,
         SUM(CASE WHEN status = 'COLLECTED_PROXY' THEN 1 ELSE 0 END) AS collected_proxy,
-        SUM(CASE WHEN status != 'PENDING' THEN 1 ELSE 0 END) AS collected_total
+        SUM(CASE WHEN status != 'PENDING' THEN 1 ELSE 0 END) AS collected_total,
+        SUM(CASE WHEN checked_out_at IS NOT NULL THEN 1 ELSE 0 END) AS checked_out
        FROM participants`
     )
     .get() as {
@@ -347,6 +416,7 @@ export function getDashboardStats() {
     collected_self: number;
     collected_proxy: number;
     collected_total: number;
+    checked_out: number;
   };
 
   const byCategory = db
@@ -403,11 +473,16 @@ export function getDashboardStats() {
       collected_self: summary.collected_self || 0,
       collected_proxy: summary.collected_proxy || 0,
       collected_total: summary.collected_total || 0,
+      checked_out: summary.checked_out || 0,
     },
     byCategory,
     byJersey,
     byDesk,
-    recentLogs,
+    // NIK/HP wakil tersimpan utuh di database, tapi disamarkan di dashboard.
+    recentLogs: recentLogs.map((l) => ({
+      ...l,
+      details: l.details.replace(/\d{6,}/g, (d) => '*'.repeat(d.length - 4) + d.slice(-4)),
+    })),
   };
 }
 

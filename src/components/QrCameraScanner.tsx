@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { CameraOff, AlertTriangle } from 'lucide-react';
 
+// Tiket yang masih terlihat kamera terbaca berulang; baru dianggap scan baru
+// setelah hilang dari kamera selama ini.
+const REPEAT_MS = 3000;
+
 interface QrCameraScannerProps {
   onScan: (code: string) => void;
   onClose: () => void;
@@ -16,7 +20,7 @@ export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
   useEffect(() => {
     if (!window.isSecureContext) {
       setError(
-        'Akses kamera diblokir browser karena halaman dibuka melalui HTTP non-localhost. Buka alamat HTTPS (lihat tab "Koneksi Wi-Fi") agar kamera HP/laptop bisa digunakan, atau gunakan Barcode/QR Scanner USB.'
+        'Akses kamera diblokir browser karena halaman dibuka melalui HTTP non-localhost. Buka alamat HTTPS (lihat tombol "Koneksi") agar kamera HP/laptop bisa digunakan, atau gunakan Barcode/QR Scanner USB.'
       );
       return;
     }
@@ -36,13 +40,11 @@ export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
         (decodedText) => {
           const code = decodedText.trim();
           const now = Date.now();
-          if (
-            code &&
-            (code !== lastScanRef.current.code || now - lastScanRef.current.time > 1800)
-          ) {
-            lastScanRef.current = { code, time: now };
-            onScan(code);
-          }
+          if (!code) return;
+          const repeated =
+            code === lastScanRef.current.code && now - lastScanRef.current.time < REPEAT_MS;
+          lastScanRef.current = { code, time: now };
+          if (!repeated) onScan(code);
         },
         () => {
           // Ignore per-frame decode misses
@@ -64,7 +66,7 @@ export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
   }, [onScan]);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-900 p-4 text-white shadow-lg">
+    <div className="rounded-2xl border border-slate-200 bg-slate-900 p-3 text-white shadow-lg sm:p-4">
       <div className="mb-3 flex items-center justify-between">
         <span className="text-sm font-semibold tracking-wide text-slate-200">
           Kamera QR Scanner
@@ -72,7 +74,7 @@ export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-600"
+          className="inline-flex items-center min-h-11 gap-1.5 rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-600"
         >
           <CameraOff className="h-3.5 w-3.5" />
           Tutup Kamera

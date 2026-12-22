@@ -1,0 +1,20 @@
+[Unit]
+Description=Racepack Collection
+After=network.target
+
+[Service]
+User=rpc
+WorkingDirectory=/opt/rpc
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --import tsx server/index.ts
+Restart=always
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/rpc/data
+
+[Install]
+WantedBy=multi-user.target

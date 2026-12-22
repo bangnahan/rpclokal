@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, RefreshCw, Shirt, Tag, Users, History } from 'lucide-react';
-import type { DashboardData } from '../types';
+import type { AuditLog, DashboardData } from '../types';
+import { apiFetch } from '../utils/api';
+
+const ACTIONS: Record<AuditLog['action'], [label: string, color: string]> = {
+  COLLECT: ['SENDIRI', 'bg-emerald-100 text-emerald-700'],
+  COLLECT_PROXY: ['DIWAKILKAN', 'bg-amber-100 text-amber-700'],
+  CHECKOUT: ['CHECKOUT', 'bg-indigo-100 text-indigo-700'],
+  UNDO: ['UNDO', 'bg-rose-100 text-rose-700'],
+};
+
+function ActionBadge({ action }: { action: AuditLog['action'] }) {
+  const [label, color] = ACTIONS[action];
+  return (
+    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${color}`}>{label}</span>
+  );
+}
 
 export function DashboardView() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -8,7 +23,7 @@ export function DashboardView() {
 
   const fetchStats = useCallback(async () => {
     try {
-      const res = await fetch('/api/dashboard');
+      const res = await apiFetch('/api/dashboard');
       if (res.ok) {
         setData(await res.json());
       }
@@ -37,7 +52,7 @@ export function DashboardView() {
       : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Dashboard Progres & Stok</h2>
@@ -46,7 +61,7 @@ export function DashboardView() {
         <button
           type="button"
           onClick={fetchStats}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white min-h-11 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
@@ -54,15 +69,15 @@ export function DashboardView() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             Total Peserta
           </div>
           <div className="mt-2 text-3xl font-black text-slate-900">{data.summary.total}</div>
           <div className="mt-1 text-xs text-slate-500">Terdaftar di database</div>
         </div>
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 shadow-sm">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-5 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
             Sudah Diambil
           </div>
@@ -73,14 +88,14 @@ export function DashboardView() {
             Sendiri: {data.summary.collected_self} · Wakil: {data.summary.collected_proxy}
           </div>
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 shadow-sm">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 sm:p-5 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-wider text-amber-700">
             Belum Diambil
           </div>
           <div className="mt-2 text-3xl font-black text-amber-700">{data.summary.pending}</div>
           <div className="mt-1 text-xs text-amber-700">Sisa racepack di meja</div>
         </div>
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-sm">
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 sm:p-5 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
             Progres
           </div>
@@ -91,10 +106,24 @@ export function DashboardView() {
         </div>
       </div>
 
+      {/* Checkout */}
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-2 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 text-sm shadow-sm">
+        <span className="font-bold text-slate-800">Checkout</span>
+        <span className="text-slate-600">
+          Sudah checkout: <strong className="text-emerald-700">{data.summary.checked_out}</strong>
+        </span>
+        <span className="text-slate-600">
+          Diserahkan, belum checkout:{' '}
+          <strong className="text-amber-700">
+            {data.summary.collected_total - data.summary.checked_out}
+          </strong>
+        </span>
+      </div>
+
       {/* Category & Jersey Breakdown */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
         {/* Category */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
           <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800">
             <Tag className="h-4 w-4 text-indigo-600" />
             Progres per Kategori Lari
@@ -127,7 +156,7 @@ export function DashboardView() {
         </div>
 
         {/* Jersey Stock */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
           <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800">
             <Shirt className="h-4 w-4 text-amber-600" />
             Stok & Pengeluaran per Ukuran Jersey
@@ -164,8 +193,8 @@ export function DashboardView() {
       </div>
 
       {/* Desk Stats & Recent Logs */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm lg:col-span-4">
           <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800">
             <Users className="h-4 w-4 text-indigo-600" />
             Statistik per Meja
@@ -189,7 +218,7 @@ export function DashboardView() {
           )}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-8">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm lg:col-span-8">
           <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800">
             <History className="h-4 w-4 text-slate-600" />
             Aktivitas Terbaru (50 Terakhir)
@@ -199,7 +228,25 @@ export function DashboardView() {
               <BarChart3 className="h-4 w-4" /> Belum ada riwayat transaksi.
             </div>
           ) : (
-            <div className="max-h-80 overflow-y-auto overflow-x-auto">
+            <>
+            {/* HP: daftar kartu, bukan tabel yang harus digeser */}
+            <ul className="divide-y divide-slate-100 sm:hidden">
+              {data.recentLogs.map((log) => (
+                <li key={log.id} className="py-3 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      [{log.bib_number}] {log.full_name}
+                    </span>
+                    <ActionBadge action={log.action} />
+                  </div>
+                  <div className="mt-1 text-slate-600">
+                    {log.created_at} · {log.desk_name} ({log.officer_name})
+                  </div>
+                  <div className="mt-0.5 break-words text-slate-500">{log.details}</div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden max-h-80 overflow-auto sm:block">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 uppercase text-slate-400">
@@ -221,21 +268,7 @@ export function DashboardView() {
                         {log.full_name}
                       </td>
                       <td className="py-2 pr-3">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            log.action === 'COLLECT'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : log.action === 'COLLECT_PROXY'
-                                ? 'bg-amber-100 text-amber-700'
-                                : 'bg-rose-100 text-rose-700'
-                          }`}
-                        >
-                          {log.action === 'COLLECT'
-                            ? 'SENDIRI'
-                            : log.action === 'COLLECT_PROXY'
-                              ? 'DIWAKILKAN'
-                              : 'UNDO'}
-                        </span>
+                        <ActionBadge action={log.action} />
                       </td>
                       <td className="py-2 pr-3 text-slate-600">
                         {log.desk_name} ({log.officer_name})
@@ -246,6 +279,7 @@ export function DashboardView() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       </div>

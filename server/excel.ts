@@ -42,6 +42,25 @@ function mapRow(raw: Record<string, unknown>): Partial<ImportParticipantRow> {
   return mapped;
 }
 
+const REQUIRED = ['ticket_code', 'bib_number', 'full_name', 'nik_ktp', 'category', 'jersey_size'] as const;
+
+/** Validasi ulang baris dari browser; mengembalikan null bila ada yang tidak sah. */
+export function sanitizeImportRows(rows: unknown[]): ImportParticipantRow[] | null {
+  const clean: ImportParticipantRow[] = [];
+  for (const raw of rows) {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const row = {} as ImportParticipantRow;
+    for (const field of Object.keys(HEADER_ALIASES) as Array<keyof ImportParticipantRow>) {
+      const value = (raw as Record<string, unknown>)[field] ?? '';
+      if (typeof value !== 'string' || value.length > 500) return null;
+      row[field] = value.trim();
+    }
+    if (REQUIRED.some((f) => !row[f])) return null;
+    clean.push(row);
+  }
+  return clean;
+}
+
 export interface ParsedImportResult {
   validRows: ImportParticipantRow[];
   errors: Array<{ row: number; reason: string }>;
@@ -164,8 +183,20 @@ export function buildExportBuffer(participants: Participant[], format: 'xlsx' | 
     'Nama Pengambil (Wakil)': p.proxy_name ?? '',
     'NIK/HP Pengambil (Wakil)': p.proxy_nik ?? '',
     'Keterangan Wakil': p.proxy_notes ?? '',
+    'Waktu Checkout': p.checked_out_at ?? '',
+    'Pos Checkout': p.checkout_desk ?? '',
+    'Petugas Checkout': p.checkout_officer ?? '',
     'Catatan Peserta': p.notes ?? '',
   }));
+
+  if (format === 'csv') {
+    // Cegah isi sel dari pendaftar dijalankan sebagai rumus saat CSV dibuka di Excel.
+    for (const row of rows as Array<Record<string, string>>) {
+      for (const [k, v] of Object.entries(row)) {
+        if (/^[=+\-@\t\r]/.test(v) && !/^\+?[\d\s-]+$/.test(v)) row[k] = `'${v}`;
+      }
+    }
+  }
 
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
