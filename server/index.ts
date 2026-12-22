@@ -15,7 +15,6 @@ import {
 import { HTTP_PORT, HTTPS_PORT, PUBLIC_URL } from './config.js';
 import {
   backupDatabase,
-  checkoutRacepack,
   collectRacepack,
   findParticipantById,
   findParticipantByTicketCode,
@@ -156,55 +155,6 @@ app.post('/api/participants/search', (req, res) => {
   });
 });
 
-app.post('/api/checkout', (req, res) => {
-  const text = (v: unknown) => String(v ?? '').trim().slice(0, 200);
-  const code = text(req.body?.code);
-  const deskName = text(req.body?.desk_name);
-  const officerName = text(req.body?.officer_name);
-  if (!code) {
-    res.status(400).json({ error: 'Kode tiket wajib diisi.' });
-    return;
-  }
-  if (!deskName || !officerName) {
-    res.status(400).json({ error: 'Nama meja dan nama panitia wajib diisi terlebih dahulu.' });
-    return;
-  }
-
-  const result = checkoutRacepack({ code, deskName, officerName });
-  if (!result.ok && result.code === 'NOT_FOUND') {
-    res.status(404).json({ code: result.code, error: `Kode "${code}" tidak ditemukan.` });
-    return;
-  }
-
-  // Pos checkout tidak perlu melihat NIK, HP, atau email.
-  const p = result.participant;
-  const participant = {
-    id: p.id,
-    bib_number: p.bib_number,
-    full_name: p.full_name,
-    category: p.category,
-    jersey_size: p.jersey_size,
-    status: p.status,
-    collected_at: p.collected_at,
-    desk_name: p.desk_name,
-    proxy_name: p.proxy_name,
-    checked_out_at: p.checked_out_at,
-    checkout_desk: p.checkout_desk,
-  };
-  if (!result.ok) {
-    res.status(409).json({
-      code: result.code,
-      error:
-        result.code === 'NOT_COLLECTED'
-          ? 'Racepack belum dicatat diserahkan. Arahkan kembali ke meja penyerahan.'
-          : 'Tiket ini sudah checkout sebelumnya.',
-      participant,
-    });
-    return;
-  }
-  res.json({ ok: true, participant });
-});
-
 app.get('/api/participants/:id', (req, res) => {
   const id = Number(req.params.id);
   const participant = findParticipantById(id);
@@ -217,13 +167,22 @@ app.get('/api/participants/:id', (req, res) => {
 
 app.post('/api/participants/:id/collect', (req, res) => {
   const id = Number(req.params.id);
-  const { desk_name, officer_name, is_proxy, proxy_name, proxy_nik, proxy_notes } = req.body ?? {};
+  const { scan_code, desk_name, officer_name, is_proxy, proxy_name, proxy_nik, proxy_notes } =
+    req.body ?? {};
+  const scanCode = String(scan_code ?? '').trim();
 
   const deskName = String(desk_name ?? '').trim();
   const officerName = String(officer_name ?? '').trim();
 
   if (!deskName || !officerName) {
     res.status(400).json({ error: 'Nama meja dan nama panitia wajib diisi terlebih dahulu.' });
+    return;
+  }
+
+  if (!scanCode) {
+    res.status(400).json({
+      error: 'Tiket wajib di-scan ulang. Kalau tidak ada langkah scan ulang, muat ulang halaman ini.',
+    });
     return;
   }
 
@@ -235,6 +194,7 @@ app.post('/api/participants/:id/collect', (req, res) => {
 
   const result = collectRacepack({
     participantId: id,
+    scanCode,
     deskName,
     officerName,
     isProxy,
@@ -246,6 +206,14 @@ app.post('/api/participants/:id/collect', (req, res) => {
   if (!result.ok) {
     if (result.code === 'NOT_FOUND') {
       res.status(404).json({ error: 'Peserta tidak ditemukan.' });
+      return;
+    }
+    if (result.code === 'SCAN_MISMATCH') {
+      const { bib_number, full_name } = result.participant;
+      res.status(409).json({
+        error: `Tiket tidak cocok. Scan tiket milik ${full_name} (BIB ${bib_number}).`,
+        code: result.code,
+      });
       return;
     }
     res.status(409).json({

@@ -45,7 +45,6 @@ export interface DashboardData {
     collected_self: number;
     collected_proxy: number;
     collected_total: number;
-    checked_out: number;
   };
   byCategory: Array<{ category: string; total: number; collected: number; pending: number }>;
   byJersey: Array<{ jersey_size: string; total: number; collected: number; remaining: number }>;
@@ -63,21 +62,6 @@ export interface NetworkEndpoint {
 }
 
 export type Role = 'admin' | 'staff';
-
-export type CheckoutParticipant = Pick<
-  Participant,
-  | 'id'
-  | 'bib_number'
-  | 'full_name'
-  | 'category'
-  | 'jersey_size'
-  | 'status'
-  | 'collected_at'
-  | 'desk_name'
-  | 'proxy_name'
-  | 'checked_out_at'
-  | 'checkout_desk'
->;
 
 /** Hasil pencarian; NIK sudah disamarkan server. */
 export type SearchResult = Pick<

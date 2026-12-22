@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, FileSpreadsheet, LogOut, PackageCheck, QrCode, UserCog, Wifi } from 'lucide-react';
-import { CheckoutView } from './components/CheckoutView';
+import { BarChart3, FileSpreadsheet, LogOut, QrCode, UserCog, Wifi } from 'lucide-react';
 import { DashboardView } from './components/DashboardView';
 import { ImportExportView } from './components/ImportExportView';
 import { LoginView } from './components/LoginView';
@@ -13,7 +12,6 @@ type Tab = (typeof TABS)[number]['id'];
 
 const TABS = [
   { id: 'scan', label: 'Serah Racepack', short: 'Serah', icon: QrCode },
-  { id: 'checkout', label: 'Checkout', short: 'Checkout', icon: PackageCheck },
   { id: 'dashboard', label: 'Dashboard & Stok', short: 'Dashboard', icon: BarChart3 },
   { id: 'data', label: 'Import & Export', short: 'Data', icon: FileSpreadsheet },
 ] as const;
@@ -175,13 +173,6 @@ export default function App() {
             onOpenDeskModal={openDeskModal}
           />
         )}
-        {tab === 'checkout' && (
-          <CheckoutView
-            deskName={deskName}
-            officerName={officerName}
-            onOpenDeskModal={openDeskModal}
-          />
-        )}
         {tab === 'dashboard' && <DashboardView />}
         {tab === 'data' && role === 'admin' && (
           <ImportExportView
@@ -215,7 +206,7 @@ export default function App() {
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <h3 className="text-lg font-bold text-slate-900">Identitas Meja & Panitia</h3>
             <p className="mt-1 text-xs text-slate-500">
-              Data ini otomatis tercatat di setiap penyerahan dan checkout dari perangkat ini.
+              Data ini otomatis tercatat di setiap penyerahan racepack dari perangkat ini.
             </p>
             <form onSubmit={handleSaveDesk} className="mt-4 space-y-3">
               <div>
@@ -227,7 +218,7 @@ export default function App() {
                   required
                   value={draftDesk}
                   onChange={(e) => setDraftDesk(e.target.value)}
-                  placeholder="Contoh: Meja 1 - 5K atau Pos Checkout"
+                  placeholder="Contoh: Meja 1 - 5K"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>

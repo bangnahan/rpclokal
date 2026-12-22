@@ -155,10 +155,15 @@ export function searchParticipants(query: string, limit = 30): Participant[] {
 export type CollectResult =
   | { ok: true; participant: Participant }
   | { ok: false; code: 'NOT_FOUND' }
-  | { ok: false; code: 'ALREADY_COLLECTED'; participant: Participant };
+  | { ok: false; code: 'ALREADY_COLLECTED' | 'SCAN_MISMATCH'; participant: Participant };
 
+/**
+ * Mencatat penyerahan. Status hanya berubah bila scan ulang cocok dengan peserta ini:
+ * kode tiket, atau nomor BIB untuk tiket tanpa QR (misalnya VIP).
+ */
 export function collectRacepack(params: {
   participantId: number;
+  scanCode: string;
   deskName: string;
   officerName: string;
   isProxy: boolean;
@@ -174,6 +179,14 @@ export function collectRacepack(params: {
     if (participant.status !== 'PENDING') {
       return { ok: false, code: 'ALREADY_COLLECTED', participant };
     }
+    const normalize = (v: string) => v.trim().toLowerCase();
+    const scanned = normalize(params.scanCode);
+    if (
+      scanned !== normalize(participant.ticket_code) &&
+      scanned !== normalize(participant.bib_number)
+    ) {
+      return { ok: false, code: 'SCAN_MISMATCH', participant };
+    }
 
     const now = nowLocalISO();
     const newStatus = params.isProxy ? 'COLLECTED_PROXY' : 'COLLECTED';
@@ -187,6 +200,9 @@ export function collectRacepack(params: {
            proxy_name = ?,
            proxy_nik = ?,
            proxy_notes = ?,
+           checked_out_at = ?,
+           checkout_desk = ?,
+           checkout_officer = ?,
            updated_at = ?
        WHERE id = ? AND status = 'PENDING'`
     ).run(
@@ -198,12 +214,15 @@ export function collectRacepack(params: {
       params.isProxy ? (params.proxyNik ?? '').trim() : null,
       params.isProxy ? (params.proxyNotes ?? '').trim() : null,
       now,
+      params.deskName,
+      params.officerName,
+      now,
       participant.id
     );
 
     const details = params.isProxy
       ? `Diwakilkan oleh: ${params.proxyName ?? '-'} (${params.proxyNik ?? '-'})${params.proxyNotes ? ` | ${params.proxyNotes}` : ''}`
-      : 'Diambil langsung oleh peserta';
+      : 'Diambil langsung oleh peserta, divalidasi scan ulang';
 
     db.prepare(
       `INSERT INTO audit_logs (participant_id, ticket_code, bib_number, full_name, action, desk_name, officer_name, details, created_at)
@@ -222,52 +241,6 @@ export function collectRacepack(params: {
 
     const updated = findParticipantById(participant.id)!;
     return { ok: true, participant: updated };
-  });
-}
-
-export type CheckoutResult =
-  | { ok: true; participant: Participant }
-  | { ok: false; code: 'NOT_FOUND' }
-  | { ok: false; code: 'NOT_COLLECTED' | 'ALREADY_CHECKED_OUT'; participant: Participant };
-
-/** Scan kedua, setelah racepack diserahkan. Kode boleh kode tiket atau nomor BIB. */
-export function checkoutRacepack(params: {
-  code: string;
-  deskName: string;
-  officerName: string;
-}): CheckoutResult {
-  return runInTransaction(() => {
-    let participant = findParticipantByTicketCode(params.code);
-    if (!participant) {
-      const byBib = db
-        .prepare('SELECT * FROM participants WHERE LOWER(TRIM(bib_number)) = LOWER(TRIM(?)) LIMIT 2')
-        .all(params.code) as unknown as Participant[];
-      if (byBib.length === 1) participant = byBib[0]; // BIB ganda tidak boleh ditebak
-    }
-    if (!participant) return { ok: false, code: 'NOT_FOUND' };
-    if (participant.status === 'PENDING') return { ok: false, code: 'NOT_COLLECTED', participant };
-    if (participant.checked_out_at) return { ok: false, code: 'ALREADY_CHECKED_OUT', participant };
-
-    const now = nowLocalISO();
-    db.prepare(
-      `UPDATE participants
-       SET checked_out_at = ?, checkout_desk = ?, checkout_officer = ?, updated_at = ?
-       WHERE id = ?`
-    ).run(now, params.deskName, params.officerName, now, participant.id);
-    db.prepare(
-      `INSERT INTO audit_logs (participant_id, ticket_code, bib_number, full_name, action, desk_name, officer_name, details, created_at)
-       VALUES (?, ?, ?, ?, 'CHECKOUT', ?, ?, ?, ?)`
-    ).run(
-      participant.id,
-      participant.ticket_code,
-      participant.bib_number,
-      participant.full_name,
-      params.deskName,
-      params.officerName,
-      `Checkout setelah diserahkan di ${participant.desk_name ?? '-'}`,
-      now
-    );
-    return { ok: true, participant: findParticipantById(participant.id)! };
   });
 }
 
@@ -406,8 +379,7 @@ export function getDashboardStats() {
         SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN status = 'COLLECTED' THEN 1 ELSE 0 END) AS collected_self,
         SUM(CASE WHEN status = 'COLLECTED_PROXY' THEN 1 ELSE 0 END) AS collected_proxy,
-        SUM(CASE WHEN status != 'PENDING' THEN 1 ELSE 0 END) AS collected_total,
-        SUM(CASE WHEN checked_out_at IS NOT NULL THEN 1 ELSE 0 END) AS checked_out
+        SUM(CASE WHEN status != 'PENDING' THEN 1 ELSE 0 END) AS collected_total
        FROM participants`
     )
     .get() as {
@@ -416,7 +388,6 @@ export function getDashboardStats() {
     collected_self: number;
     collected_proxy: number;
     collected_total: number;
-    checked_out: number;
   };
 
   const byCategory = db
@@ -473,7 +444,6 @@ export function getDashboardStats() {
       collected_self: summary.collected_self || 0,
       collected_proxy: summary.collected_proxy || 0,
       collected_total: summary.collected_total || 0,
-      checked_out: summary.checked_out || 0,
     },
     byCategory,
     byJersey,

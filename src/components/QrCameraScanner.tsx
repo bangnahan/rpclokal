@@ -2,19 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { CameraOff, AlertTriangle } from 'lucide-react';
 
-// Tiket yang masih terlihat kamera terbaca berulang; baru dianggap scan baru
-// setelah hilang dari kamera selama ini.
-const REPEAT_MS = 3000;
-
 interface QrCameraScannerProps {
   onScan: (code: string) => void;
+  /** Tiket yang masih terlihat terbaca berulang; baru dihitung lagi setelah hilang selama ini. */
+  repeatMs?: number;
   onClose: () => void;
 }
 
-export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
+export function QrCameraScanner({ onScan, repeatMs = 3000, onClose }: QrCameraScannerProps) {
   const containerId = 'rpc-qr-reader';
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
+  // Lewat ref supaya kamera tidak dimatikan-nyalakan saat langkah berganti.
+  const latest = useRef({ onScan, repeatMs });
+  latest.current = { onScan, repeatMs };
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,9 +43,9 @@ export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
           const now = Date.now();
           if (!code) return;
           const repeated =
-            code === lastScanRef.current.code && now - lastScanRef.current.time < REPEAT_MS;
+            code === lastScanRef.current.code && now - lastScanRef.current.time < latest.current.repeatMs;
           lastScanRef.current = { code, time: now };
-          if (!repeated) onScan(code);
+          if (!repeated) latest.current.onScan(code);
         },
         () => {
           // Ignore per-frame decode misses
@@ -63,7 +64,7 @@ export function QrCameraScanner({ onScan, onClose }: QrCameraScannerProps) {
       }
       scannerRef.current = null;
     };
-  }, [onScan]);
+  }, []);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-900 p-3 text-white shadow-lg sm:p-4">

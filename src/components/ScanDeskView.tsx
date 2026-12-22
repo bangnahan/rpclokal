@@ -44,6 +44,12 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
   const [proxyNik, setProxyNik] = useState('');
   const [proxyNotes, setProxyNotes] = useState('');
 
+  // Langkah kedua: menunggu tiket yang sama di-scan ulang. Status belum berubah.
+  const [validating, setValidating] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const cameraDeclined = useRef(false);
+  const submittingRef = useRef(false);
+
   // Undo modal
   const [undoModalOpen, setUndoModalOpen] = useState(false);
   const [undoPassword, setUndoPassword] = useState('');
@@ -71,6 +77,8 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
   };
 
   const resetForm = useCallback(() => {
+    setValidating(false);
+    setValidationError(null);
     setHandoverMode('self');
     setProxyName('');
     setProxyNik('');
@@ -135,7 +143,7 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
   const handleScanSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!scanInput.trim()) return;
-    lookupCode(scanInput);
+    handleScan(scanInput);
     setScanInput('');
   };
 
@@ -161,7 +169,8 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const handleCollect = async () => {
+  /** Tombol "sudah diberikan": belum mencatat apa pun, hanya membuka scan ulang. */
+  const startValidation = () => {
     if (!activeParticipant) return;
     if (!deskName.trim() || !officerName.trim()) {
       onOpenDeskModal();
@@ -174,12 +183,27 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
       return;
     }
 
-    setSubmitting(true);
     setLookupError(null);
     setActionSuccess(null);
+    setValidationError(null);
+    setValidating(true);
+    if (!cameraDeclined.current) setCameraOpen(true);
+    showResultOnMobile();
+    focusForScanner(scanInputRef.current);
+  };
+
+  const handleCollect = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!activeParticipant || !code || submittingRef.current) return;
+    const isProxy = handoverMode === 'proxy';
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    setValidationError(null);
 
     try {
       const res = await postJson(`/api/participants/${activeParticipant.id}/collect`, {
+        scan_code: code,
         desk_name: deskName,
         officer_name: officerName,
         is_proxy: isProxy,
@@ -192,16 +216,20 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
       if (!res.ok) {
         playBeep('warning');
         if (data.participant) {
+          // Keburu diambil di meja lain
           setActiveParticipant(data.participant);
+          setLookupError(data.error);
+          resetForm();
+          return;
         }
-        setLookupError(data.error || 'Gagal mencatat penyerahan.');
+        setValidationError(data.error || 'Gagal mencatat penyerahan.');
         return;
       }
 
       playBeep('success');
       setActiveParticipant(data.participant);
       setActionSuccess(
-        `Racepack BIB ${data.participant.bib_number} (${data.participant.full_name}) berhasil dicatat SUDAH DIBERIKAN. Arahkan peserta ke scan checkout.`
+        `Racepack BIB ${data.participant.bib_number} (${data.participant.full_name}) checkout berhasil. Status: SUDAH DIAMBIL.`
       );
       resetForm();
       setTimeout(() => {
@@ -209,10 +237,16 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
       }, 100);
     } catch {
       playBeep('warning');
-      setLookupError('Gagal menghubungi server.');
+      setValidationError('Gagal menghubungi server. Status belum berubah, scan ulang tiketnya.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const handleScan = (code: string) => {
+    if (validating) handleCollect(code);
+    else lookupCode(code);
   };
 
   const handleUndo = async (e: React.FormEvent) => {
@@ -252,17 +286,26 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
       {/* Left Column: Scanner & Manual Search */}
-      <div className="space-y-4 lg:col-span-5 lg:space-y-5">
+      <div
+        className={`space-y-4 lg:order-none lg:col-span-5 lg:space-y-5 ${validating ? 'order-first' : ''}`}
+      >
         {/* QR Scan Box */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
+        <div
+          className={`rounded-2xl border p-4 shadow-sm sm:p-5 ${
+            validating ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-800">
               <QrCode className="h-5 w-5 text-indigo-600" />
-              Scan QR Tiket
+              {validating ? 'Scan Ulang untuk Checkout' : 'Scan QR Tiket'}
             </h2>
             <button
               type="button"
-              onClick={() => setCameraOpen((v) => !v)}
+              onClick={() => {
+                cameraDeclined.current = cameraOpen;
+                setCameraOpen(!cameraOpen);
+              }}
               className={`inline-flex items-center gap-1.5 min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                 cameraOpen
                   ? 'bg-slate-800 text-white'
@@ -274,13 +317,28 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
             </button>
           </div>
 
+          {validating && activeParticipant && (
+            <div className="mb-3 text-sm text-amber-950">
+              <p>
+                Scan lagi tiket <strong>{activeParticipant.full_name}</strong> (BIB{' '}
+                <strong>{activeParticipant.bib_number}</strong>). Status baru berubah setelah
+                tiketnya cocok. Kalau tidak terbaca, jauhkan tiket sebentar lalu dekatkan lagi.
+              </p>
+              {validationError && (
+                <p role="alert" className="mt-2 rounded-xl bg-rose-600 px-3 py-2.5 font-bold text-white">
+                  {validationError}
+                </p>
+              )}
+            </div>
+          )}
+
           <form onSubmit={handleScanSubmit} className="flex gap-2">
             <input
               ref={scanInputRef}
               type="text"
               value={scanInput}
               onChange={(e) => setScanInput(e.target.value)}
-              placeholder="Scan atau ketik kode tiket"
+              placeholder={validating ? 'Kode tiket atau No. BIB' : 'Scan atau ketik kode tiket'}
               aria-label="Kode tiket"
               autoComplete="off"
               autoCapitalize="characters"
@@ -289,9 +347,10 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
             />
             <button
               type="submit"
+              disabled={submitting}
               className="shrink-0 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 active:scale-[0.98]"
             >
-              Cari
+              {validating ? 'Validasi' : 'Cari'}
             </button>
           </form>
           <p className="mt-2 hidden text-xs text-slate-500 lg:block">
@@ -302,15 +361,31 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
         {/* Camera View */}
         {cameraOpen && (
           <QrCameraScanner
-            onScan={(code) => {
-              lookupCode(code);
+            onScan={handleScan}
+            repeatMs={validating ? 1000 : 3000}
+            onClose={() => {
+              cameraDeclined.current = true;
+              setCameraOpen(false);
             }}
-            onClose={() => setCameraOpen(false)}
           />
         )}
 
+        {validating && (
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => {
+              setValidating(false);
+              setValidationError(null);
+            }}
+            className="min-h-12 w-full rounded-xl border border-slate-300 bg-white text-base font-bold text-slate-700"
+          >
+            Kembali, Belum Diserahkan
+          </button>
+        )}
+
         {/* Manual Search */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className={`${validating ? 'hidden' : ''} rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5`}>
           <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-800">
             <Search className="h-5 w-5 text-slate-600" />
             Pencarian Manual (Jika QR Rusak)
@@ -419,7 +494,7 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
                       Status Tiket
                     </div>
                     <div className="text-base font-extrabold leading-tight sm:text-lg">
-                      BELUM DIAMBIL — SILAKAN VERIFIKASI KTP
+                      BELUM DIAMBIL — {validating ? 'MENUNGGU SCAN ULANG' : 'SILAKAN VERIFIKASI KTP'}
                     </div>
                   </div>
                 </div>
@@ -552,7 +627,7 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
               )}
 
               {/* Handover Action Section */}
-              {activeParticipant.status === 'PENDING' && (
+              {activeParticipant.status === 'PENDING' && !validating && (
                 <div className="mt-4 border-t border-slate-100 pt-4 sm:mt-6 sm:pt-5">
                   <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
                     <button
@@ -627,8 +702,7 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
                   <div className={handoverMode === 'self' ? fixedBar : ''}>
                   <button
                     type="button"
-                    disabled={submitting}
-                    onClick={handleCollect}
+                    onClick={startValidation}
                     className={`flex w-full items-center justify-center gap-2 rounded-xl px-6 py-4 text-base font-extrabold text-white shadow-md transition active:scale-[0.99] disabled:opacity-60 ${
                       handoverMode === 'proxy'
                         ? 'bg-amber-600 hover:bg-amber-700'
@@ -636,11 +710,9 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
                     }`}
                   >
                     <CheckCircle2 className="h-5 w-5" />
-                    {submitting
-                      ? 'Menyimpan...'
-                      : handoverMode === 'proxy'
-                        ? 'Sudah Diberikan ke Wakil'
-                        : 'Racepack Sudah Diberikan'}
+                    {handoverMode === 'proxy'
+                      ? 'Diberikan ke Wakil, Scan Ulang'
+                      : 'Sudah Diberikan, Scan Ulang'}
                   </button>
                   </div>
                 </div>
@@ -650,7 +722,7 @@ export function ScanDeskView({ isAdmin, deskName, officerName, onOpenDeskModal }
         )}
 
         {/* Di HP hasil menutupi kotak scan, jadi beri jalan cepat ke peserta berikutnya. */}
-        <div className={`mt-3 lg:hidden ${activeParticipant?.status === 'PENDING' ? '' : fixedBar}`}>
+        <div className={`${validating ? 'hidden' : ''} mt-3 lg:hidden ${activeParticipant?.status === 'PENDING' ? '' : fixedBar}`}>
         <button
           type="button"
           onClick={handleNext}

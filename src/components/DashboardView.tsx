@@ -106,20 +106,6 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* Checkout */}
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-2 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 text-sm shadow-sm">
-        <span className="font-bold text-slate-800">Checkout</span>
-        <span className="text-slate-600">
-          Sudah checkout: <strong className="text-emerald-700">{data.summary.checked_out}</strong>
-        </span>
-        <span className="text-slate-600">
-          Diserahkan, belum checkout:{' '}
-          <strong className="text-amber-700">
-            {data.summary.collected_total - data.summary.checked_out}
-          </strong>
-        </span>
-      </div>
-
       {/* Category & Jersey Breakdown */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
         {/* Category */}

@@ -37,7 +37,7 @@ sudo chmod 640 /opt/rpc/.env
 | Isi | Keterangan |
 |---|---|
 | `ADMIN_PASSWORD` | Hanya koordinator |
-| `STAFF_PASSWORD` | Panitia meja dan pos checkout |
+| `STAFF_PASSWORD` | Panitia meja |
 | `PUBLIC_URL` | Wajib di VPS, contoh `https://rpc.domainkamu.id` |
 | `TZ` | Zona waktu event |
 
@@ -83,7 +83,7 @@ Berkas backup berisi NIK. Simpan juga satu salinan di luar VPS.
 
 - [ ] `https://domain` menampilkan halaman login, dan `http://IP-VPS:3000` tidak bisa dibuka
 - [ ] `sudo journalctl -u rpc -n 20` menampilkan `Mode VPS`
-- [ ] Impor data uji, coba serah lalu checkout dari HP memakai kamera
+- [ ] Impor data uji, coba scan, serahkan, lalu scan ulang dari HP memakai kamera
 - [ ] Jam pada riwayat di Dashboard sesuai waktu setempat
 - [ ] Data uji diganti data asli (pilih "Hapus Semua Data Lama & Ganti Baru")
 - [ ] Ada internet cadangan (hotspot): tanpa internet, aplikasi di VPS tidak bisa dipakai

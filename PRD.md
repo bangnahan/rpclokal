@@ -81,8 +81,9 @@ Aplikasi **Racepack Collection (RPC) Lokal** adalah sistem berbasis web yang ber
    - **Status Pengambilan** (`BELUM DIAMBIL` hijau vs `SUDAH DIAMBIL` merah)
    - **Nomor BIB**, **Kategori**, dan **Ukuran Jersey** (ditonjolkan agar panitia cepat mengambil barang)
    - **Nama Lengkap** & **NIK KTP** (untuk dicocokkan dengan KTP fisik)
-4. Setelah data cocok dan fisik racepack diserahkan, panitia menekan tombol **"Sudah Diberikan / Serahkan Racepack"**.
-5. Sistem memainkan suara konfirmasi (*beep* sukses), mencatat `collected_at` (timestamp), `desk_name`, dan `officer_name`, lalu otomatis kembali siap untuk scan peserta berikutnya.
+4. Setelah data cocok dan fisik racepack diserahkan, panitia menekan tombol **"Sudah Diberikan, Scan Ulang"**. Status **belum berubah**.
+5. Kamera terbuka dan panitia men-scan ulang tiket yang sama sebagai validasi checkout (nomor BIB bisa diketik bila tiket tidak punya QR). Tiket yang tidak cocok ditolak.
+6. Setelah cocok, sistem memainkan suara konfirmasi (*beep* sukses), mencatat waktu, `desk_name`, dan `officer_name`, lalu status menjadi `SUDAH DIAMBIL`.
 
 ### 5.3 Alur Pengambilan Diwakilkan (Titip Ambil)
 1. Pada halaman detail peserta yang berstatus `BELUM DIAMBIL`, panitia memilih tab/opsi **"Diwakilkan"**.

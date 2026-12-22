@@ -90,7 +90,7 @@ nano .env
 | Isi | Keterangan |
 |---|---|
 | `ADMIN_PASSWORD` | Hanya koordinator |
-| `STAFF_PASSWORD` | Panitia meja dan pos checkout, harus berbeda |
+| `STAFF_PASSWORD` | Panitia meja, harus berbeda |
 | `PUBLIC_URL` | `https://rpc.domainkamu.id` |
 | `PORT` | Harus sama dengan **App Port** di langkah 2 |
 | `TZ` | `Asia/Jakarta`, `Asia/Makassar`, atau `Asia/Jayapura` |
@@ -175,7 +175,7 @@ Di CloudPanel → **Admin Area → Security**:
 - [ ] `https://rpc.domainkamu.id` menampilkan halaman login dengan gembok HTTPS
 - [ ] `http://IP-VPS:3000` tidak bisa dibuka
 - [ ] Scan dengan kamera berhasil dari satu iPhone dan satu Android
-- [ ] Satu putaran serah → checkout berhasil, lalu dibatalkan lagi dengan sandi admin
+- [ ] Satu putaran scan → serahkan → scan ulang berhasil, lalu dibatalkan lagi dengan sandi admin
 - [ ] Jam di riwayat Dashboard sesuai waktu setempat
 - [ ] Setelah VPS di-reboot, situs menyala sendiri
 - [ ] `data/backups` terisi file `auto-...db`
