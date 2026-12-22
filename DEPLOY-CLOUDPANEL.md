@@ -62,8 +62,6 @@ npm ci
 npm run build
 ```
 
-Jangan pakai `npm ci --omit=dev`, karena server memerlukan paket `tsx`.
-
 ## 5. Isi konfigurasi
 
 Buat dua kata sandi dengan menjalankan perintah ini dua kali:
