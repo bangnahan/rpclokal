@@ -62,6 +62,17 @@ npm ci
 npm run build
 ```
 
+### Cara cepat
+
+Skrip ini mengerjakan langkah 5 sampai 8 sekaligus. Ia menanyakan domain dan App Port, membuat kata
+sandi acak, lalu menunggu kamu mengunggah database (`rpc.db`):
+
+```bash
+bash deploy/setup-cloudpanel.sh
+```
+
+Setelah selesai, lanjut ke langkah 9. Kalau ingin mengerjakannya satu per satu, ikuti langkah di bawah.
+
 ## 5. Isi konfigurasi
 
 Buat dua kata sandi dengan menjalankan perintah ini dua kali:
